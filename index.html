@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#faf9f6">
+  <meta name="description" content="Cloud LLM — a calm, simple AI workspace by BONA.">
+  <title>Cloud LLM</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <div class="side-top">
+        <div class="brand"><span class="brand-mark">✳</span><span>Cloud LLM</span></div>
+        <button class="icon-btn close-side" id="closeSidebar" aria-label="Close menu">×</button>
+      </div>
+      <button class="new-chat" id="newChat"><span>＋</span> New chat</button>
+      <div class="side-label">RECENT</div>
+      <div class="history" id="history"></div>
+      <div class="side-bottom">
+        <div class="profile-dot">B</div>
+        <div class="profile-copy"><strong>BONA</strong><small>Personal workspace</small></div>
+        <button class="icon-btn" id="settingsSide" aria-label="Settings">⚙</button>
+      </div>
+    </aside>
+    <div class="scrim" id="scrim"></div>
+    <main class="main">
+      <header class="topbar">
+        <button class="icon-btn menu-btn" id="openSidebar" aria-label="Open menu">☰</button>
+        <div class="top-title">Cloud LLM <span class="chevron">⌄</span></div>
+        <button class="avatar-btn" id="settingsTop" aria-label="Open settings">B</button>
+      </header>
+      <section class="conversation" id="conversation">
+        <div class="welcome" id="welcome">
+          <div class="spark">✳</div>
+          <h1>What’s cooking, BONA?</h1>
+          <p>Your space to think, create, and explore.</p>
+          <div class="suggestions">
+            <button class="suggestion" data-prompt="Help me understand a difficult topic in simple words."><span>✧</span><b>Learn something</b><small>Explain a topic simply</small></button>
+            <button class="suggestion" data-prompt="Give me three creative ideas for a new project."><span>⌁</span><b>Brainstorm ideas</b><small>Explore something new</small></button>
+            <button class="suggestion" data-prompt="Help me write clean, working code and explain it."><span>⌘</span><b>Write code</b><small>Build and debug</small></button>
+          </div>
+        </div>
+        <div class="messages" id="messages"></div>
+      </section>
+      <footer class="composer-area">
+        <form class="composer" id="chatForm">
+          <textarea id="prompt" rows="1" placeholder="Chat with Cloud LLM" aria-label="Message Cloud LLM"></textarea>
+          <div class="composer-bottom">
+            <div class="composer-tools">
+              <button type="button" class="tool-btn" id="attachBtn" title="Attachments coming soon">＋</button>
+              <span class="model-status"><i id="statusDot"></i><span id="modelLabel">Checking connection…</span></span>
+            </div>
+            <button class="send-btn" id="sendBtn" type="submit" aria-label="Send message">↑</button>
+          </div>
+        </form>
+        <div class="disclaimer">Cloud LLM can make mistakes. Check important information.</div>
+      </footer>
+    </main>
+  </div>
+  <div class="modal-backdrop" id="settingsModal">
+    <section class="settings-card" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+      <div class="modal-head"><div><span class="eyebrow">PREFERENCES</span><h2 id="settingsTitle">Settings</h2></div><button class="icon-btn" id="closeSettings">×</button></div>
+      <label for="apiUrl">API base URL</label>
+      <input id="apiUrl" type="url" value="https://freellmapi-tk4w.onrender.com/v1" placeholder="https://your-api.example/v1">
+      <label for="apiKey">API key <span class="muted">(optional if your server allows it)</span></label>
+      <input id="apiKey" type="password" placeholder="Enter your API key">
+      <label for="modelSelect">Model</label>
+      <select id="modelSelect"><option value="">Loading available models…</option></select>
+      <p class="settings-note">Your API key stays in this browser’s local storage. Do not use this on a shared device. The chat connects directly to your FreeLLMAPI server.</p>
+      <div class="modal-actions"><button class="secondary-btn" id="testConnection">Test connection</button><button class="primary-btn" id="saveSettings">Save settings</button></div>
+      <div class="connection-result" id="connectionResult" aria-live="polite"></div>
+    </section>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>
