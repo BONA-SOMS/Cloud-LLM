@@ -45,19 +45,39 @@
         <div class="messages" id="messages"></div>
       </section>
       <footer class="composer-area">
+        <div class="attachment-list" id="attachmentList" aria-live="polite"></div>
         <form class="composer" id="chatForm">
-          <textarea id="prompt" rows="1" placeholder="Chat with Cloud LLM" aria-label="Message Cloud LLM"></textarea>
+          <textarea id="prompt" rows="1" placeholder="Message BONA Cloud AI" aria-label="Message BONA Cloud AI"></textarea>
           <div class="composer-bottom">
             <div class="composer-tools">
-              <button type="button" class="tool-btn" id="attachBtn" title="Attachments coming soon">＋</button>
+              <button type="button" class="tool-btn" id="attachBtn" title="Add to chat" aria-label="Add to chat">＋</button>
               <span class="model-status"><i id="statusDot"></i><span id="modelLabel">Checking connection…</span></span>
             </div>
             <button class="send-btn" id="sendBtn" type="submit" aria-label="Send message">↑</button>
           </div>
         </form>
-        <div class="disclaimer">Cloud LLM can make mistakes. Check important information.</div>
+        <div class="disclaimer">BONA Cloud AI can make mistakes. Check important information.</div>
       </footer>
     </main>
+  </div>
+  <input id="photoInput" type="file" accept="image/*" hidden>
+  <input id="cameraInput" type="file" accept="image/*" capture="environment" hidden>
+  <input id="fileInput" type="file" multiple hidden>
+  <div class="sheet-backdrop" id="addSheet" aria-hidden="true">
+    <section class="add-sheet" role="dialog" aria-modal="true" aria-labelledby="addSheetTitle">
+      <div class="sheet-grabber"></div>
+      <div class="sheet-heading"><h2 id="addSheetTitle">Add to chat</h2><button class="icon-btn" id="closeAddSheet" aria-label="Close">×</button></div>
+      <div class="media-grid">
+        <button class="media-tile" id="takePhoto"><span class="media-icon">📷</span><span>Camera</span></button>
+        <button class="media-tile" id="choosePhoto"><span class="media-icon">▧</span><span>Photos</span></button>
+        <button class="media-tile" id="chooseFiles"><span class="media-icon">📄</span><span>Files</span></button>
+      </div>
+      <button class="sheet-row" id="recordVideo"><span class="media-icon">▣</span><span>Record video</span></button>
+      <button class="sheet-row" id="projectButton"><span class="media-icon">▤</span><span class="sheet-row-copy"><b>Add to project</b><small id="projectLabel">None</small></span><span class="row-chevron">›</span></button>
+      <label class="sheet-row switch-row"><span class="media-icon">◎</span><span>Web search</span><input type="checkbox" id="webSearchToggle"><i class="switch-ui"></i></label>
+      <button class="sheet-row" id="connectorsButton"><span class="media-icon">▦</span><span>Connectors</span><span class="row-chevron">›</span></button>
+      <p class="sheet-footnote" id="sheetNotice">Attachments are sent to your configured AI API. Web search and connectors need provider-side support.</p>
+    </section>
   </div>
   <div class="modal-backdrop" id="settingsModal">
     <section class="settings-card" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
