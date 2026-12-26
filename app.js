@@ -167,48 +167,42 @@ $("sendBtn").textContent = value ? "…" : "↑";
 // API REQUEST
 
 async function api(path, options = {}) {
-const headers = {
-"Content-Type": "application/json",
-...(options.headers || {})
-};
+  const headers = {
+    "Content-Type": "application/json",
+    ...(options.headers || {})
+  };
+  if (config.key) headers.Authorization = "Bearer " + config.key;
 
-if (config.key) {
-headers.Authorization = "Bearer " + config.key;
-}
+  let response;
+  try {
+    response = await fetch(config.url + path, { ...options, headers });
+  } catch (cause) {
+    const error = new Error("Network request failed. Check your connection and API URL.");
+    error.status = 0;
+    error.retryable = true;
+    throw error;
+  }
 
-const response = await fetch(
-config.url + path,
-{
-...options,
-headers
-}
-);
+  const raw = await response.text();
+  let data = {};
+  try { data = raw ? JSON.parse(raw) : {}; } catch { data = { raw }; }
 
-const raw = await response.text();
+  if (!response.ok) {
+    const message = data.error?.message || data.message || data.detail || data.raw || "HTTP " + response.status;
+    const error = new Error("HTTP " + response.status + ": " + message);
+    error.status = response.status;
+    error.body = raw;
+    error.retryable = [408, 425, 429, 500, 502, 503, 504].includes(response.status) ||
+      /rate.?limit|rate_limited|upstream_error|temporarily unavailable/i.test(message + " " + raw);
 
-let data = {};
-
-try {
-data = raw ? JSON.parse(raw) : {};
-} catch {
-data = { raw };
-}
-
-if (!response.ok) {
-const message =
-data.error?.message ||
-data.message ||
-data.detail ||
-data.raw ||
-"HTTP " + response.status;
-
-throw new Error(
-  "HTTP " + response.status + ": " + message
-);
-
-}
-
-return data;
+    const retryHeader = Number(response.headers.get("Retry-After"));
+    const resetMatch = (message + " " + raw).match(/(?:reset|retry)(?:s| in)?[^0-9]{0,12}(\d+)\s*s?/i);
+    error.retryAfterSeconds = Number.isFinite(retryHeader) && retryHeader > 0
+      ? retryHeader
+      : resetMatch ? Number(resetMatch[1]) : 15;
+    throw error;
+  }
+  return data;
 }
 
 // LOAD MODELS
@@ -288,118 +282,120 @@ return false;
 
 // SEND MESSAGE
 
-async function sendMessage(text) {
-if (state.busy || (!text.trim() && !state.pendingFiles.length)) return;
-
-if (!activeChat()) {
-newChat();
+function sleep(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
 }
 
-const chat = activeChat();
-const prompt = text.trim();
-const filesForMessage = state.pendingFiles.slice();
-state.pendingFiles = [];
-renderPendingFiles();
+async function requestAssistantReply(chat, bubble) {
+  const model = config.model || state.models[0]?.id;
+  if (!model) throw new Error("No model selected. Test your API connection in Settings.");
 
-chat.messages.push({
-role: "user",
-content: prompt,
-attachments: filesForMessage
-});
+  const messages = chat.messages
+    .filter(message => message.role === "user" || message.role === "assistant")
+    .map(message => {
+      if (message.role === "user" && message.attachments?.length) {
+        const parts = [{ type: "text", text: message.content || "Please inspect these attachments." }];
+        message.attachments.forEach(file => {
+          if (file.type?.startsWith("image/") && file.dataUrl) {
+            parts.push({ type: "image_url", image_url: { url: file.dataUrl } });
+          } else if (file.textContent) {
+            parts[0].text += "\n\nFile: " + file.name + "\n" + file.textContent;
+          }
+        });
+        return { role: message.role, content: parts };
+      }
+      return { role: message.role, content: message.content || "" };
+    });
 
-chat.updated = Date.now();
+  let result;
+  try {
+    result = await api("/chat/completions", {
+      method: "POST",
+      body: JSON.stringify({ model, messages, stream: false })
+    });
+  } catch (firstError) {
+    if (!firstError.retryable) throw firstError;
 
-if (chat.title === "New chat") {
-chat.title =
-prompt.slice(0, 38) +
-(prompt.length > 38 ? "…" : "");
-}
+    const waitSeconds = Math.min(Math.max(firstError.retryAfterSeconds || 15, 5), 180);
+    bubble.textContent = "Temporary provider issue. Retrying in " + waitSeconds +
+      " seconds… Your message and attachments are محفوظ.";
+    await sleep(waitSeconds * 1000);
 
-persist();
-render();
-
-setBusy(true);
-
-const thinking = addMessage(
-"assistant",
-"Thinking…"
-);
-
-try {
-const model =
-config.model ||
-state.models[0]?.id;
-
-if (!model) {
-  throw new Error(
-    "No model selected. Test your API connection in Settings."
-  );
-}
-
-const result = await api(
-  "/chat/completions",
-  {
-    method: "POST",
-
-    body: JSON.stringify({
-      model,
-
-      messages: chat.messages.map(message => {
-        if (message.role === "user" && message.attachments?.length) {
-          const parts = [{ type: "text", text: message.content || "Please inspect these attachments." }];
-          message.attachments.forEach(file => {
-            if (file.type?.startsWith("image/") && file.dataUrl) {
-              parts.push({ type: "image_url", image_url: { url: file.dataUrl } });
-            } else if (file.textContent) {
-              parts[0].text += "\\n\\nFile: " + file.name + "\\n" + file.textContent;
-            }
-          });
-          return { role: message.role, content: parts };
-        }
-        return { role: message.role, content: message.content };
-      }),
-
-      stream: false
-    })
+    bubble.textContent = "Retrying your request…";
+    result = await api("/chat/completions", {
+      method: "POST",
+      body: JSON.stringify({ model, messages, stream: false })
+    });
   }
-);
 
-const answer =
-  result.choices?.[0]?.message?.content;
+  const answer = result.choices?.[0]?.message?.content;
+  if (!answer) throw new Error("The API returned no message. Check the selected model.");
 
-if (!answer) {
-  throw new Error(
-    "The API returned no message. Check the selected model."
-  );
+  const answerText = typeof answer === "string" ? answer : JSON.stringify(answer);
+  bubble.textContent = answerText;
+  chat.messages.push({ role: "assistant", content: answerText });
+  chat.updated = Date.now();
+  persist();
 }
 
-thinking.textContent =
-  typeof answer === "string"
-    ? answer
-    : JSON.stringify(answer);
-
-chat.messages.push({
-  role: "assistant",
-  content: thinking.textContent
-});
-
-persist();
-
-} catch (error) {
-thinking.classList.add("error");
-
-thinking.textContent =
-  "Cloud LLM Error:\n\n" +
-  error.message +
-  "\n\nCheck your API URL, API key, and model in Settings.";
-
-} finally {
-setBusy(false);
-
-$("conversation").scrollTop =
-  $("conversation").scrollHeight;
-
+function addRetryButton(bubble, chat) {
+  const wrap = bubble.parentElement;
+  if (!wrap || wrap.querySelector(".retry-request")) return;
+  const button = document.createElement("button");
+  button.className = "retry-request";
+  button.type = "button";
+  button.textContent = "↻ Retry";
+  button.style.cssText = "margin-top:10px;padding:9px 14px;border:1px solid currentColor;border-radius:18px;background:transparent;font:inherit;cursor:pointer";
+  button.onclick = async () => {
+    if (state.busy) return;
+    button.remove();
+    bubble.textContent = "Retrying…";
+    setBusy(true);
+    try {
+      await requestAssistantReply(chat, bubble);
+    } catch (error) {
+      bubble.classList.add("error");
+      bubble.textContent = "Cloud LLM Error:\n\n" + error.message;
+      addRetryButton(bubble, chat);
+    } finally {
+      setBusy(false);
+      $("conversation").scrollTop = $("conversation").scrollHeight;
+    }
+  };
+  wrap.appendChild(button);
 }
+
+async function sendMessage(text) {
+  if (state.busy || (!text.trim() && !state.pendingFiles.length)) return;
+  if (!activeChat()) newChat();
+
+  const chat = activeChat();
+  const prompt = text.trim();
+  const filesForMessage = state.pendingFiles.slice();
+  state.pendingFiles = [];
+  renderPendingFiles();
+
+  chat.messages.push({ role: "user", content: prompt, attachments: filesForMessage });
+  chat.updated = Date.now();
+  if (chat.title === "New chat") {
+    chat.title = (prompt || filesForMessage[0]?.name || "Attachment").slice(0, 38);
+  }
+  persist();
+  render();
+  setBusy(true);
+
+  const thinking = addMessage("assistant", "Thinking…");
+  try {
+    await requestAssistantReply(chat, thinking);
+  } catch (error) {
+    thinking.classList.add("error");
+    thinking.textContent = "Cloud LLM Error:\n\n" + error.message +
+      "\n\nYour message and attachments are still saved in this chat. You can retry without uploading them again.";
+    addRetryButton(thinking, chat);
+  } finally {
+    setBusy(false);
+    $("conversation").scrollTop = $("conversation").scrollHeight;
+  }
 }
 
 // CHAT FORM
