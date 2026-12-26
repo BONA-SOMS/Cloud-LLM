@@ -414,13 +414,17 @@ async function requestAssistantReply(chat, bubble) {
   persist();
 }
 
-function addRetryButton(bubble, chat, waitSeconds = 0) {
-  const wrap = bubble.parentElement;
-  if (!wrap || wrap.querySelector(".retry-request")) return;
+function addRetryButton(bubble, chat, waitSeconds = 0, userRow = null) {
+  // Keep the retry action directly beneath the original user message.
+  const wrap = userRow?.querySelector(".message-wrap") || bubble.parentElement;
+  if (!wrap) return;
+  const existing = wrap.querySelector(".retry-request");
+  if (existing) existing.remove();
+
   const button = document.createElement("button");
   button.className = "retry-request";
   button.type = "button";
-  button.style.cssText = "margin-top:10px;padding:9px 14px;border:1px solid currentColor;border-radius:18px;background:transparent;font:inherit;cursor:pointer";
+  button.style.cssText = "display:block;margin-top:10px;padding:9px 14px;border:1px solid currentColor;border-radius:18px;background:transparent;font:inherit;cursor:pointer";
   let remaining = Math.max(0, Math.ceil(Number(waitSeconds) || 0));
   const formatTime = seconds => {
     const minutes = Math.floor(seconds / 60);
@@ -431,7 +435,7 @@ function addRetryButton(bubble, chat, waitSeconds = 0) {
     button.disabled = remaining > 0;
     button.style.opacity = remaining > 0 ? "0.6" : "1";
     button.style.cursor = remaining > 0 ? "not-allowed" : "pointer";
-    button.textContent = remaining > 0 ? "Retry available in " + formatTime(remaining) : "↻ Retry now";
+    button.textContent = remaining > 0 ? "Retry available in " + formatTime(remaining) : "↻ Retry";
   };
   updateCountdown();
   if (remaining > 0) {
@@ -452,7 +456,7 @@ function addRetryButton(bubble, chat, waitSeconds = 0) {
     } catch (error) {
       bubble.classList.add("error");
       bubble.textContent = "Cloud LLM Error:\n\n" + error.message + "\n\n" + explainProviderError(error);
-      addRetryButton(bubble, chat, error.retryAfterSeconds);
+      addRetryButton(bubble, chat, error.retryAfterSeconds, userRow);
     } finally {
       stopTimer();
       setBusy(false);
@@ -479,6 +483,8 @@ async function sendMessage(text) {
   }
   persist();
   render();
+  const userRows = $("messages").querySelectorAll(".message.user");
+  const originalUserRow = userRows[userRows.length - 1] || null;
   setBusy(true);
 
   const thinking = addMessage("assistant", "Thinking…");
@@ -490,7 +496,7 @@ async function sendMessage(text) {
     thinking.textContent = "Cloud LLM Error:\n\n" + error.message +
       "\n\n" + explainProviderError(error) +
       "\n\nYour message and attachments are still saved in this chat. You can retry without uploading them again.";
-    addRetryButton(thinking, chat, error.retryAfterSeconds);
+    addRetryButton(thinking, chat, error.retryAfterSeconds, originalUserRow);
   } finally {
     stopTimer();
     setBusy(false);
