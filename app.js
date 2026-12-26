@@ -611,7 +611,7 @@ async function addPickedFiles(files) {
     const item = { name: file.name, type: file.type || "application/octet-stream", size: file.size };
     if (file.type.startsWith("image/")) {
       item.dataUrl = await readAsDataURL(file);
-    } else if (file.type.startsWith("text/") || /\\.(txt|md|json|csv|js|html|css|xml)$/i.test(file.name)) {
+    } else if (file.type.startsWith("text/") || /\.(txt|md|json|csv|js|html|css|xml)$/i.test(file.name)) {
       item.textContent = await file.text();
     } else if (file.type === "application/pdf") {
       item.textContent = "";
