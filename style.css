@@ -38,3 +38,7 @@
 .message-file{display:inline-flex;padding:6px 9px;background:#f1efea;border-radius:9px;margin:5px 5px 0 0;font-size:11px}
 @keyframes sheetUp{from{transform:translateY(35px);opacity:.7}to{transform:translateY(0);opacity:1}}
 @media(max-width:700px){.add-sheet{padding-left:15px;padding-right:15px}.media-tile{min-height:100px}.message-actions{margin-left:40px}}
+
+
+/* Live elapsed thinking timer */
+.thinking-timer{display:inline-flex;align-items:center;gap:6px;margin:8px 0 0 42px;padding:5px 9px;border:1px solid var(--line);border-radius:999px;background:var(--surface,#f7f6f3);color:var(--muted);font-size:11px;font-variant-numeric:tabular-nums;letter-spacing:.02em}
