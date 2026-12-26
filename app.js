@@ -10,9 +10,14 @@ busy: false,
 lastError: ""
 };
 
-const saved = JSON.parse(
-localStorage.getItem("cloudllm_chats") || "[]"
-);
+let saved = [];
+try {
+  const parsed = JSON.parse(localStorage.getItem("cloudllm_chats") || "[]");
+  saved = Array.isArray(parsed) ? parsed : [];
+} catch {
+  saved = [];
+  localStorage.removeItem("cloudllm_chats");
+}
 
 state.chats = Array.isArray(saved) ? saved : [];
 state.activeId = state.chats[0]?.id || null;
@@ -21,7 +26,7 @@ const config = {
 get url() {
 return (
 localStorage.getItem("cloudllm_url") || DEFAULT_URL
-).replace(//+$/, "");
+).replace(/\\/+$/, "");
 },
 
 get key() {
@@ -488,7 +493,7 @@ closeSettings();
 function saveConfig() {
 localStorage.setItem(
 "cloudllm_url",
-$("apiUrl").value.trim().replace(//+$/, "")
+$("apiUrl").value.trim().replace(/\\/+$/, "")
 );
 
 localStorage.setItem(
