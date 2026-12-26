@@ -26,7 +26,7 @@ const config = {
 get url() {
 return (
 localStorage.getItem("cloudllm_url") || DEFAULT_URL
-).replace(/\\/+$/, "");
+).replace(/\/+$/, "");
 },
 
 get key() {
@@ -493,7 +493,7 @@ closeSettings();
 function saveConfig() {
 localStorage.setItem(
 "cloudllm_url",
-$("apiUrl").value.trim().replace(/\\/+$/, "")
+$("apiUrl").value.trim().replace(/\/+$/, "")
 );
 
 localStorage.setItem(
