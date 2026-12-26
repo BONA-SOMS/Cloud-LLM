@@ -286,9 +286,25 @@ function sleep(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
 
+function modelHasVision(model) {
+  if (!model) return false;
+  if (model.vision === true || model.supports_vision === true ||
+      model.capabilities?.vision === true ||
+      model.modalities?.input?.includes?.("image") ||
+      model.input_modalities?.includes?.("image")) return true;
+  const id = String(model.id || "").toLowerCase();
+  return /vision|\\bvl\\b|llava|gpt-4o|gpt-4\\.1|gemini|pixtral|qwen.*vl|internvl|molmo|claude-3|claude-4/.test(id);
+}
+
 async function requestAssistantReply(chat, bubble) {
-  const model = config.model || state.models[0]?.id;
-  if (!model) throw new Error("No model selected. Test your API connection in Settings.");
+  const selectedModel = config.model || state.models[0]?.id;
+  if (!selectedModel) throw new Error("No model selected. Test your API connection in Settings.");
+
+  const hasImages = chat.messages.some(message =>
+    message.role === "user" && message.attachments?.some(file =>
+      file.type?.startsWith("image/") && file.dataUrl
+    )
+  );
 
   const messages = chat.messages
     .filter(message => message.role === "user" || message.role === "assistant")
@@ -299,7 +315,7 @@ async function requestAssistantReply(chat, bubble) {
           if (file.type?.startsWith("image/") && file.dataUrl) {
             parts.push({ type: "image_url", image_url: { url: file.dataUrl } });
           } else if (file.textContent) {
-            parts[0].text += "\n\nFile: " + file.name + "\n" + file.textContent;
+            parts[0].text += "\\n\\nFile: " + file.name + "\\n" + file.textContent;
           }
         });
         return { role: message.role, content: parts };
@@ -307,25 +323,44 @@ async function requestAssistantReply(chat, bubble) {
       return { role: message.role, content: message.content || "" };
     });
 
+  const alternatives = hasImages
+    ? state.models.filter(item => item.id !== selectedModel && modelHasVision(item))
+    : [];
+  const candidates = [selectedModel, ...alternatives.map(item => item.id)].slice(0, 4);
   let result;
-  try {
-    result = await api("/chat/completions", {
-      method: "POST",
-      body: JSON.stringify({ model, messages, stream: false })
-    });
-  } catch (firstError) {
-    if (!firstError.retryable) throw firstError;
+  let lastError;
 
-    const waitSeconds = Math.min(Math.max(firstError.retryAfterSeconds || 8, 5), 15);
-    bubble.textContent = "Temporary provider issue. Retrying in " + waitSeconds +
-      " seconds… Your message and attachments are saved.";
-    await sleep(waitSeconds * 1000);
+  for (let index = 0; index < candidates.length; index++) {
+    const model = candidates[index];
+    try {
+      if (index > 0) {
+        bubble.textContent = "Selected model unavailable for this image. Trying another vision model (" +
+          (index + 1) + "/" + candidates.length + ")…";
+      }
+      result = await api("/chat/completions", {
+        method: "POST",
+        body: JSON.stringify({ model, messages, stream: false })
+      });
+      if (model !== selectedModel) {
+        localStorage.setItem("cloudllm_model", model);
+        $("modelSelect").value = model;
+        $("modelLabel").textContent = model;
+      }
+      break;
+    } catch (error) {
+      lastError = error;
+      const canTryNext = hasImages && index < candidates.length - 1 &&
+        (error.retryable || /vision|image|rate.?limit|upstream|provider/i.test(error.message));
+      if (!canTryNext) throw error;
+    }
+  }
 
-    bubble.textContent = "Retrying your request…";
-    result = await api("/chat/completions", {
-      method: "POST",
-      body: JSON.stringify({ model, messages, stream: false })
-    });
+  if (!result) {
+    throw new Error("Automatic vision fallback tried the available vision models, but none succeeded. " +
+      (lastError?.message || "No available model succeeded.") +
+      (alternatives.length === 0
+        ? "\\n\\nNo alternative vision-capable model was identified in /models. The API must expose or configure another vision model, or the provider cooldown must expire."
+        : ""));
   }
 
   const answer = result.choices?.[0]?.message?.content;
