@@ -289,7 +289,7 @@ return false;
 // SEND MESSAGE
 
 async function sendMessage(text) {
-if (state.busy || !text.trim()) return;
+if (state.busy || (!text.trim() && !state.pendingFiles.length)) return;
 
 if (!activeChat()) {
 newChat();
@@ -646,7 +646,7 @@ function renderPendingFiles() {
     host.appendChild(chip);
   });
 }
-$("recordVideo").onclick = async () => {
+async function beginVideoRecording() {
   closeAddSheet();
   if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
     $("sheetNotice").textContent = "Video recording isn't supported by this browser.";
@@ -674,15 +674,15 @@ $("recordVideo").onclick = async () => {
       if (state.recording?.state === "recording") state.recording.stop();
       state.recording = null;
       $("recordVideo").textContent = "▣ Record video";
-      $("recordVideo").onclick = startVideoRecording;
+      $("recordVideo").onclick = beginVideoRecording;
       openAddSheet();
     };
   } catch (error) {
     $("sheetNotice").textContent = "Camera permission failed: " + error.message;
     openAddSheet();
   }
-};
-async function startVideoRecording() { $("recordVideo").click(); }
+}
+$("recordVideo").onclick = beginVideoRecording;
 $("messages").addEventListener("click", async event => {
   const button = event.target.closest("[data-action]");
   if (!button) return;
