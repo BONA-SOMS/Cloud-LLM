@@ -164,6 +164,34 @@ $("sendBtn").disabled = value;
 $("sendBtn").textContent = value ? "…" : "↑";
 }
 
+function startThinkingTimer(bubble) {
+  const host = bubble.parentElement;
+  const timer = document.createElement("div");
+  timer.className = "thinking-timer";
+  timer.setAttribute("aria-live", "polite");
+  timer.textContent = "⏱ 00:00 elapsed";
+  host.appendChild(timer);
+  const started = Date.now();
+  const tick = () => {
+    const seconds = Math.floor((Date.now() - started) / 1000);
+    timer.textContent = "⏱ " + String(Math.floor(seconds / 60)).padStart(2, "0") +
+      ":" + String(seconds % 60).padStart(2, "0") + " elapsed";
+  };
+  tick();
+  const interval = setInterval(tick, 1000);
+  return () => { clearInterval(interval); timer.remove(); };
+}
+
+function explainProviderError(error) {
+  if (error.category === "rate_limit" || error.status === 429)
+    return "Provider rate limit: wait for the provider reset time or add another provider key in FreeLLMAPI.";
+  if (error.category === "bad_request")
+    return "Request format rejected: check model compatibility and attachment format. Repeating the same request may fail again.";
+  if (error.category === "provider_error" || [502, 503, 504].includes(error.status))
+    return "Provider/upstream failure: the gateway could not get a successful response. This is usually outside BONA Cloud AI.";
+  return "Request failed. Check the API URL, key, selected model, and connection.";
+}
+
 // API REQUEST
 
 async function api(path, options = {}) {
@@ -198,14 +226,21 @@ async function api(path, options = {}) {
     const retryHeaderValue = response.headers.get("Retry-After");
     const retryHeader = Number(retryHeaderValue);
     const retryText = message + " " + raw;
-    const durationMatch = retryText.match(/(\d+)\s*(seconds?|secs?|minutes?|mins?|hours?)/i);
+    const durationMatch = retryText.match(/(?:comes back|available|reset|retry|cooldown|in about)\\s*(?:in\\s*)?(\d+)\\s*(seconds?|secs?|minutes?|mins?|hours?)/i);
     const parsedDuration = durationMatch
       ? Number(durationMatch[1]) * (/hour/i.test(durationMatch[2]) ? 3600 : /min/i.test(durationMatch[2]) ? 60 : 1)
       : 0;
-    const resetMatch = retryText.match(/(?:reset|retry)(?:s| in)?[^0-9]{0,12}(\d+)\s*s?/i);
     error.retryAfterSeconds = Number.isFinite(retryHeader) && retryHeader > 0
       ? retryHeader
-      : parsedDuration || (resetMatch ? Number(resetMatch[1]) : 15);
+      : parsedDuration || 0;
+    const combined = (message + " " + raw).toLowerCase();
+    error.category = response.status === 429 || /rate.?limit|rate_limited|quota|credits exhausted/.test(combined)
+      ? "rate_limit"
+      : /bad_request|invalid request|unsupported.*format|request shape/.test(combined)
+        ? "bad_request"
+        : response.status >= 500 || /upstream_error|provider.*error/.test(combined)
+          ? "provider_error"
+          : "request_error";
     throw error;
   }
   return data;
@@ -299,7 +334,7 @@ function modelHasVision(model) {
       model.modalities?.input?.includes?.("image") ||
       model.input_modalities?.includes?.("image")) return true;
   const id = String(model.id || "").toLowerCase();
-  return /vision|\\bvl\\b|llava|gpt-4o|gpt-4\\.1|gemini|pixtral|qwen.*vl|internvl|molmo|claude-3|claude-4/.test(id);
+  return /vision|\bvl\b|llava|gpt-4o|gpt-4\.1|gemini|pixtral|qwen.*vl|internvl|molmo|claude-3|claude-4/.test(id);
 }
 
 async function requestAssistantReply(chat, bubble) {
@@ -355,7 +390,7 @@ async function requestAssistantReply(chat, bubble) {
       break;
     } catch (error) {
       lastError = error;
-      const canTryNext = hasImages && error.status !== 429 && index < candidates.length - 1 &&
+      const canTryNext = hasImages && error.status !== 429 && error.category !== "bad_request" && index < candidates.length - 1 &&
         (error.retryable || /vision|image|rate.?limit|upstream|provider/i.test(error.message));
       if (!canTryNext) throw error;
     }
@@ -411,13 +446,15 @@ function addRetryButton(bubble, chat, waitSeconds = 0) {
     button.remove();
     bubble.textContent = "Retrying…";
     setBusy(true);
+    const stopTimer = startThinkingTimer(bubble);
     try {
       await requestAssistantReply(chat, bubble);
     } catch (error) {
       bubble.classList.add("error");
-      bubble.textContent = "Cloud LLM Error:\n\n" + error.message;
+      bubble.textContent = "Cloud LLM Error:\n\n" + error.message + "\n\n" + explainProviderError(error);
       addRetryButton(bubble, chat, error.retryAfterSeconds);
     } finally {
+      stopTimer();
       setBusy(false);
       $("conversation").scrollTop = $("conversation").scrollHeight;
     }
@@ -445,14 +482,17 @@ async function sendMessage(text) {
   setBusy(true);
 
   const thinking = addMessage("assistant", "Thinking…");
+  const stopTimer = startThinkingTimer(thinking);
   try {
     await requestAssistantReply(chat, thinking);
   } catch (error) {
     thinking.classList.add("error");
     thinking.textContent = "Cloud LLM Error:\n\n" + error.message +
+      "\n\n" + explainProviderError(error) +
       "\n\nYour message and attachments are still saved in this chat. You can retry without uploading them again.";
     addRetryButton(thinking, chat, error.retryAfterSeconds);
   } finally {
+    stopTimer();
     setBusy(false);
     $("conversation").scrollTop = $("conversation").scrollHeight;
   }
