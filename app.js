@@ -195,11 +195,17 @@ async function api(path, options = {}) {
     error.retryable = [408, 425, 429, 500, 502, 503, 504].includes(response.status) ||
       /rate.?limit|rate_limited|upstream_error|temporarily unavailable/i.test(message + " " + raw);
 
-    const retryHeader = Number(response.headers.get("Retry-After"));
-    const resetMatch = (message + " " + raw).match(/(?:reset|retry)(?:s| in)?[^0-9]{0,12}(\d+)\s*s?/i);
+    const retryHeaderValue = response.headers.get("Retry-After");
+    const retryHeader = Number(retryHeaderValue);
+    const retryText = message + " " + raw;
+    const durationMatch = retryText.match(/(\d+)\s*(seconds?|secs?|minutes?|mins?|hours?)/i);
+    const parsedDuration = durationMatch
+      ? Number(durationMatch[1]) * (/hour/i.test(durationMatch[2]) ? 3600 : /min/i.test(durationMatch[2]) ? 60 : 1)
+      : 0;
+    const resetMatch = retryText.match(/(?:reset|retry)(?:s| in)?[^0-9]{0,12}(\d+)\s*s?/i);
     error.retryAfterSeconds = Number.isFinite(retryHeader) && retryHeader > 0
       ? retryHeader
-      : resetMatch ? Number(resetMatch[1]) : 15;
+      : parsedDuration || (resetMatch ? Number(resetMatch[1]) : 15);
     throw error;
   }
   return data;
@@ -349,7 +355,7 @@ async function requestAssistantReply(chat, bubble) {
       break;
     } catch (error) {
       lastError = error;
-      const canTryNext = hasImages && index < candidates.length - 1 &&
+      const canTryNext = hasImages && error.status !== 429 && index < candidates.length - 1 &&
         (error.retryable || /vision|image|rate.?limit|upstream|provider/i.test(error.message));
       if (!canTryNext) throw error;
     }
@@ -373,16 +379,35 @@ async function requestAssistantReply(chat, bubble) {
   persist();
 }
 
-function addRetryButton(bubble, chat) {
+function addRetryButton(bubble, chat, waitSeconds = 0) {
   const wrap = bubble.parentElement;
   if (!wrap || wrap.querySelector(".retry-request")) return;
   const button = document.createElement("button");
   button.className = "retry-request";
   button.type = "button";
-  button.textContent = "↻ Retry";
   button.style.cssText = "margin-top:10px;padding:9px 14px;border:1px solid currentColor;border-radius:18px;background:transparent;font:inherit;cursor:pointer";
+  let remaining = Math.max(0, Math.ceil(Number(waitSeconds) || 0));
+  const formatTime = seconds => {
+    const minutes = Math.floor(seconds / 60);
+    const secs = seconds % 60;
+    return minutes ? minutes + "m " + String(secs).padStart(2, "0") + "s" : secs + "s";
+  };
+  const updateCountdown = () => {
+    button.disabled = remaining > 0;
+    button.style.opacity = remaining > 0 ? "0.6" : "1";
+    button.style.cursor = remaining > 0 ? "not-allowed" : "pointer";
+    button.textContent = remaining > 0 ? "Retry available in " + formatTime(remaining) : "↻ Retry now";
+  };
+  updateCountdown();
+  if (remaining > 0) {
+    const timer = setInterval(() => {
+      remaining = Math.max(0, remaining - 1);
+      updateCountdown();
+      if (remaining === 0) clearInterval(timer);
+    }, 1000);
+  }
   button.onclick = async () => {
-    if (state.busy) return;
+    if (state.busy || remaining > 0) return;
     button.remove();
     bubble.textContent = "Retrying…";
     setBusy(true);
@@ -391,7 +416,7 @@ function addRetryButton(bubble, chat) {
     } catch (error) {
       bubble.classList.add("error");
       bubble.textContent = "Cloud LLM Error:\n\n" + error.message;
-      addRetryButton(bubble, chat);
+      addRetryButton(bubble, chat, error.retryAfterSeconds);
     } finally {
       setBusy(false);
       $("conversation").scrollTop = $("conversation").scrollHeight;
@@ -426,7 +451,7 @@ async function sendMessage(text) {
     thinking.classList.add("error");
     thinking.textContent = "Cloud LLM Error:\n\n" + error.message +
       "\n\nYour message and attachments are still saved in this chat. You can retry without uploading them again.";
-    addRetryButton(thinking, chat);
+    addRetryButton(thinking, chat, error.retryAfterSeconds);
   } finally {
     setBusy(false);
     $("conversation").scrollTop = $("conversation").scrollHeight;
