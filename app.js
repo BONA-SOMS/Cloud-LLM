@@ -318,7 +318,7 @@ async function requestAssistantReply(chat, bubble) {
 
     const waitSeconds = Math.min(Math.max(firstError.retryAfterSeconds || 15, 5), 180);
     bubble.textContent = "Temporary provider issue. Retrying in " + waitSeconds +
-      " seconds… Your message and attachments are محفوظ.";
+      " seconds… Your message and attachments are saved.";
     await sleep(waitSeconds * 1000);
 
     bubble.textContent = "Retrying your request…";
