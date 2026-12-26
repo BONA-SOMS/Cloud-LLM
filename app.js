@@ -7,7 +7,11 @@ chats: [],
 activeId: null,
 models: [],
 busy: false,
-lastError: ""
+lastError: "",
+pendingFiles: [],
+webSearch: false,
+recording: null,
+recordStream: null
 };
 
 let saved = [];
@@ -81,7 +85,8 @@ chat.messages.forEach(message => {
 addMessage(
 message.role,
 message.content,
-false
+false,
+message.attachments || []
 );
 });
 }
@@ -113,28 +118,43 @@ state.models[0]?.id ||
 "Select a model";
 }
 
-function addMessage(role, content, scroll = true) {
-const row = document.createElement("div");
-row.className = "message " + role;
-
-const avatar = document.createElement("div");
-avatar.className = "msg-avatar";
-avatar.textContent = role === "user" ? "B" : "✳";
-
-const bubble = document.createElement("div");
-bubble.className = "bubble";
-bubble.textContent = content;
-
-row.append(avatar, bubble);
-
-$("messages").appendChild(row);
-
-if (scroll) {
-$("conversation").scrollTop =
-$("conversation").scrollHeight;
-}
-
-return bubble;
+function addMessage(role, content, scroll = true, attachments = []) {
+  const row = document.createElement("div");
+  row.className = "message " + role;
+  const avatar = document.createElement("div");
+  avatar.className = "msg-avatar";
+  avatar.textContent = role === "user" ? "B" : "✳";
+  const wrap = document.createElement("div");
+  wrap.className = "message-wrap";
+  const bubble = document.createElement("div");
+  bubble.className = "bubble";
+  bubble.textContent = content || "";
+  wrap.appendChild(bubble);
+  (attachments || []).forEach(file => {
+    if (file.type && file.type.startsWith("image/") && file.dataUrl) {
+      const img = document.createElement("img");
+      img.className = "message-image";
+      img.src = file.dataUrl;
+      img.alt = file.name || "Attached image";
+      wrap.appendChild(img);
+    } else {
+      const tag = document.createElement("span");
+      tag.className = "message-file";
+      tag.textContent = "📎 " + (file.name || "Attachment");
+      wrap.appendChild(tag);
+    }
+  });
+  row.append(avatar, wrap);
+  $("messages").appendChild(row);
+  if (role === "assistant") {
+    const actions = document.createElement("div");
+    actions.className = "message-actions";
+    actions.innerHTML = '<button class="message-action" data-action="copy" title="Copy">▢</button><button class="message-action" data-action="share" title="Share">↥</button><button class="message-action" data-action="speak" title="Read aloud">▷</button><button class="message-action" data-action="like" title="Helpful">♧</button><button class="message-action" data-action="dislike" title="Not helpful">♧</button><button class="message-action" data-action="regenerate" title="Regenerate">↻</button>';
+    actions.dataset.message = content || "";
+    wrap.appendChild(actions);
+  }
+  if (scroll) $("conversation").scrollTop = $("conversation").scrollHeight;
+  return bubble;
 }
 
 function setBusy(value) {
@@ -277,10 +297,14 @@ newChat();
 
 const chat = activeChat();
 const prompt = text.trim();
+const filesForMessage = state.pendingFiles.slice();
+state.pendingFiles = [];
+renderPendingFiles();
 
 chat.messages.push({
 role: "user",
-content: prompt
+content: prompt,
+attachments: filesForMessage
 });
 
 chat.updated = Date.now();
@@ -320,10 +344,20 @@ const result = await api(
     body: JSON.stringify({
       model,
 
-      messages: chat.messages.map(message => ({
-        role: message.role,
-        content: message.content
-      })),
+      messages: chat.messages.map(message => {
+        if (message.role === "user" && message.attachments?.length) {
+          const parts = [{ type: "text", text: message.content || "Please inspect these attachments." }];
+          message.attachments.forEach(file => {
+            if (file.type?.startsWith("image/") && file.dataUrl) {
+              parts.push({ type: "image_url", image_url: { url: file.dataUrl } });
+            } else if (file.textContent) {
+              parts[0].text += "\\n\\nFile: " + file.name + "\\n" + file.textContent;
+            }
+          });
+          return { role: message.role, content: parts };
+        }
+        return { role: message.role, content: message.content };
+      }),
 
       stream: false
     })
@@ -536,12 +570,146 @@ state.lastError;
 
 // ATTACHMENT BUTTON
 
-$("attachBtn").onclick = () => {
-$("connectionResult").textContent =
-"File uploads are planned for a later version.";
-
-openSettings();
+// ADD-TO-CHAT SHEET
+function openAddSheet() {
+  $("addSheet").classList.add("open");
+  $("addSheet").setAttribute("aria-hidden", "false");
+}
+function closeAddSheet() {
+  $("addSheet").classList.remove("open");
+  $("addSheet").setAttribute("aria-hidden", "true");
+}
+$("attachBtn").onclick = openAddSheet;
+$("closeAddSheet").onclick = closeAddSheet;
+$("addSheet").addEventListener("click", event => {
+  if (event.target === $("addSheet")) closeAddSheet();
+});
+$("takePhoto").onclick = () => { closeAddSheet(); $("cameraInput").click(); };
+$("choosePhoto").onclick = () => { closeAddSheet(); $("photoInput").click(); };
+$("chooseFiles").onclick = () => { closeAddSheet(); $("fileInput").click(); };
+$("projectButton").onclick = () => {
+  $("projectLabel").textContent = "Projects aren't configured yet";
+  $("sheetNotice").textContent = "Project organization will be added in a future update.";
 };
+$("connectorsButton").onclick = () => {
+  $("sheetNotice").textContent = "Browser connectors are not automatically inherited from Claude. Connectors need their own supported API integration in BONA Cloud AI.";
+};
+$("webSearchToggle").onchange = event => {
+  state.webSearch = event.target.checked;
+  $("sheetNotice").textContent = state.webSearch
+    ? "Web search is selected, but a search provider/API must be configured before live results can be used."
+    : "Web search is off.";
+};
+["photoInput","cameraInput","fileInput"].forEach(id => {
+  $(id).addEventListener("change", event => {
+    addPickedFiles(Array.from(event.target.files || []));
+    event.target.value = "";
+  });
+});
+async function addPickedFiles(files) {
+  for (const file of files) {
+    const item = { name: file.name, type: file.type || "application/octet-stream", size: file.size };
+    if (file.type.startsWith("image/")) {
+      item.dataUrl = await readAsDataURL(file);
+    } else if (file.type.startsWith("text/") || /\\.(txt|md|json|csv|js|html|css|xml)$/i.test(file.name)) {
+      item.textContent = await file.text();
+    } else if (file.type === "application/pdf") {
+      item.textContent = "";
+    }
+    state.pendingFiles.push(item);
+  }
+  renderPendingFiles();
+  closeAddSheet();
+}
+function readAsDataURL(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
+function renderPendingFiles() {
+  const host = $("attachmentList");
+  host.innerHTML = "";
+  state.pendingFiles.forEach((file, index) => {
+    const chip = document.createElement("div");
+    chip.className = "attachment-chip";
+    const name = document.createElement("span");
+    name.textContent = file.name;
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.textContent = "×";
+    remove.setAttribute("aria-label", "Remove " + file.name);
+    remove.onclick = () => { state.pendingFiles.splice(index, 1); renderPendingFiles(); };
+    chip.append(name, remove);
+    host.appendChild(chip);
+  });
+}
+$("recordVideo").onclick = async () => {
+  closeAddSheet();
+  if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
+    $("sheetNotice").textContent = "Video recording isn't supported by this browser.";
+    openAddSheet();
+    return;
+  }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+    const recorder = new MediaRecorder(stream);
+    const chunks = [];
+    recorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data); };
+    recorder.onstop = () => {
+      stream.getTracks().forEach(track => track.stop());
+      const blob = new Blob(chunks, { type: recorder.mimeType || "video/webm" });
+      const videoFile = new File([blob], "recording-" + Date.now() + ".webm", { type: blob.type });
+      state.pendingFiles.push({ name: videoFile.name, type: videoFile.type, size: videoFile.size, textContent: "[Video attached. This chat API may not support video understanding yet.]" });
+      renderPendingFiles();
+    };
+    state.recording = recorder;
+    state.recordStream = stream;
+    recorder.start();
+    $("sheetNotice").textContent = "Recording… tap Stop recording when finished.";
+    $("recordVideo").textContent = "■ Stop recording";
+    $("recordVideo").onclick = () => {
+      if (state.recording?.state === "recording") state.recording.stop();
+      state.recording = null;
+      $("recordVideo").textContent = "▣ Record video";
+      $("recordVideo").onclick = startVideoRecording;
+      openAddSheet();
+    };
+  } catch (error) {
+    $("sheetNotice").textContent = "Camera permission failed: " + error.message;
+    openAddSheet();
+  }
+};
+async function startVideoRecording() { $("recordVideo").click(); }
+$("messages").addEventListener("click", async event => {
+  const button = event.target.closest("[data-action]");
+  if (!button) return;
+  const action = button.dataset.action;
+  const row = button.closest(".message");
+  const text = row?.querySelector(".bubble")?.textContent || "";
+  if (action === "copy") {
+    try { await navigator.clipboard.writeText(text); button.textContent = "✓"; } catch { button.textContent = "Copy unavailable"; }
+  } else if (action === "share") {
+    if (navigator.share) await navigator.share({ text }).catch(() => {});
+    else { await navigator.clipboard.writeText(text).catch(() => {}); button.textContent = "Copied"; }
+  } else if (action === "speak") {
+    if ("speechSynthesis" in window) { speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance(text)); }
+  } else if (action === "like" || action === "dislike") {
+    button.classList.toggle("active");
+  } else if (action === "regenerate") {
+    const chat = activeChat();
+    if (!chat || state.busy) return;
+    const lastUser = [...chat.messages].reverse().find(message => message.role === "user");
+    if (lastUser) {
+      while (chat.messages.length && chat.messages[chat.messages.length - 1].role === "assistant") chat.messages.pop();
+      persist();
+      render();
+      sendMessage(lastUser.content);
+    }
+  }
+});
 
 // INITIALIZE
 
